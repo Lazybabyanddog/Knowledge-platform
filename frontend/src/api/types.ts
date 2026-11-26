@@ -633,8 +633,11 @@ export interface AskParams {
 export interface AskDone {
   elapsed_ms: number
   sources: number
-  /** 本次问答的留痕标识；用作反馈接口的入参 */
-  qa_record_id: string
+  /** 本次问答的留痕标识；FAQ 命中时为空 */
+  qa_record_id?: string
+  /** FAQ 命中时返回条目标识 */
+  faq_id?: string
+  match_type?: 'exact' | 'semantic'
 }
 
 /* --------------------------- 问答反馈 / 治理 --------------------------- */
@@ -736,6 +739,85 @@ export interface QaAssignee {
   id: string
   display_name: string
   username: string
+}
+
+/* ------------------------------- FAQ 缓存 ------------------------------- */
+
+export type FaqCandidateStatus = 'draft' | 'published' | 'rejected'
+export type FaqEntryStatus = 'published' | 'offline'
+export type FaqMatchType = 'exact' | 'semantic'
+
+export interface FaqCandidate {
+  id: string
+  representative_question: string
+  answer: string
+  sources: QaSource[]
+  hit_count: number
+  dislike_count: number
+  status: FaqCandidateStatus
+  sensitivity: Sensitivity
+  first_seen_at: string
+  last_seen_at: string
+}
+
+export interface FaqCandidateListResponse {
+  items: FaqCandidate[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface FaqAlias {
+  id: string
+  question: string
+  normalized_question: string
+  question_hash: string
+  has_vector: boolean
+  created_at: string
+}
+
+export interface FaqEntry {
+  id: string
+  question: string
+  answer: string
+  sources: QaSource[]
+  status: FaqEntryStatus
+  version: number
+  sensitivity: Sensitivity
+  stale_reason: string | null
+  published_at: string | null
+  updated_at: string
+  aliases?: FaqAlias[]
+}
+
+export interface FaqEntryListResponse {
+  items: FaqEntry[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface FaqHitLog {
+  id: string
+  faq_id: string
+  match_type: FaqMatchType
+  question: string
+  user_id: string | null
+  created_at: string
+}
+
+export interface FaqHitLogListResponse {
+  items: FaqHitLog[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface FaqPublishPayload {
+  question?: string
+  answer?: string
+  sources?: QaSource[]
+  aliases?: string[]
 }
 
 /* ------------------------------ 查询改写实验室 ----------------------------- */

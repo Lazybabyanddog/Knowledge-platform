@@ -195,6 +195,11 @@ class AuditAction(StrEnum):
     QA_ISSUE_CLOSE = "qa.issue_close"
     QA_ISSUE_REOPEN = "qa.issue_reopen"
 
+    FAQ_PUBLISH = "faq.publish"
+    FAQ_UPDATE = "faq.update"
+    FAQ_OFFLINE = "faq.offline"
+    FAQ_HIT = "faq.hit"
+
 
 class QaAnswerStatus(StrEnum):
     """一次问答的终态；``STREAMING`` 表示流还在进行或进程中途退出留下的孤儿。"""

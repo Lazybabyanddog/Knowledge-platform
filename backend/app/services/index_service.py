@@ -40,11 +40,18 @@ def purge_version_chunks(session: Session, version: DocumentVersion) -> int:
         delete(DocumentChunk).where(DocumentChunk.document_version_id == version.id)
     )
     version.chunk_count = 0
+    # 延迟导入避免 service 之间循环；标记过期不影响索引清理本身。
+    from app.services.faq_service import mark_faqs_stale_by_document
+
+    mark_faqs_stale_by_document(session, version.document_id, "来源文档索引已重建")
     return result.rowcount or 0
 
 
 def purge_document_chunks(session: Session, document_id: uuid.UUID) -> int:
     result = session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
+    from app.services.faq_service import mark_faqs_stale_by_document
+
+    mark_faqs_stale_by_document(session, document_id, "来源文档已删除或下架")
     return result.rowcount or 0
 
 

@@ -72,22 +72,25 @@ class RetrievalService:
         *,
         top_k: int | None = None,
         doc_type: str | None = None,
+        vector: list[float] | None = None,
     ) -> tuple[list[ChunkHit], list[float]]:
         """单句检索，同时把问题向量交回调用方。
 
         问答落痕需要问题向量做缺口聚类；``search_many`` 只为批量改写服务，
         不返回向量，若在这里再调一次 embedding 就白付一次模型成本。
+        FAQ 语义兜底已生成的向量可从 ``vector`` 传入，避免重复 embed。
         过滤条件仍全部来自 ``_base_stmt``，与检索口径不会分叉。
         """
         query = (question or "").strip()
         if not query:
             return [], []
-        if not provider.is_embedding_configured():
-            raise RetrievalUnavailable("未配置 embedding 模型，无法检索")
-        try:
-            vector = provider.embed_texts([query])[0]
-        except provider.EmbeddingError as exc:
-            raise RetrievalUnavailable(f"问题向量化失败: {exc}") from exc
+        if vector is None:
+            if not provider.is_embedding_configured():
+                raise RetrievalUnavailable("未配置 embedding 模型，无法检索")
+            try:
+                vector = provider.embed_texts([query])[0]
+            except provider.EmbeddingError as exc:
+                raise RetrievalUnavailable(f"问题向量化失败: {exc}") from exc
 
         limit = top_k or settings.retrieval_top_k
         self._tune_hnsw()

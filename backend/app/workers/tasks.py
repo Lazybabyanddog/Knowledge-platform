@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.core.config import settings
 from app.infra.db.session import SessionLocal
 from app.workers.celery_app import celery_app
 
@@ -80,5 +81,20 @@ def run_index_purge(self, version_id: str) -> None:  # noqa: ANN001 - Celery 注
         if version is not None:
             purge_version_chunks(db, version)
         db.commit()
+    finally:
+        db.close()
+
+
+@celery_app.task(name="faq.generate_candidates", bind=True, max_retries=0)
+def generate_faq_candidates(self) -> int:  # noqa: ANN001 - Celery 注入 self
+    """定时生成 FAQ 候选；总开关关闭时直接跳过。"""
+    if not settings.faq_enabled:
+        return 0
+
+    from app.services.faq_candidate_service import FaqCandidateService
+
+    db = SessionLocal()
+    try:
+        return FaqCandidateService(db).generate()
     finally:
         db.close()

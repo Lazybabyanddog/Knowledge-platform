@@ -181,6 +181,19 @@ class Settings(BaseSettings):
     # 问题向量余弦相似度达到该值即归入同一簇
     qa_cluster_similarity: float = 0.92
 
+    # ---- FAQ 缓存 ----
+    # 关闭时 ask 链路与旧行为一致；精确命中在模型未配置时仍可回答
+    faq_enabled: bool = False
+    faq_window_days: int = 30
+    faq_cluster_similarity: float = 0.95
+    faq_min_hit_count: int = 5
+    faq_match_similarity: float = 0.95
+    faq_cache_ttl_seconds: int = 3600
+    # 蓝绿共享 Redis 时通过 bump 版本隔离缓存结构
+    faq_cache_version: str = "v1"
+    # 候选生成周期：默认每天 02:15 执行
+    faq_candidate_schedule: str = "15 2 * * *"
+
     # ---- 查询改写 ----
     # 一次运行的成本上限：模型调用与检索次数各自封顶，超时则回退到对照组结果
     query_rewrite_timeout_seconds: float = 20.0

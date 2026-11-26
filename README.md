@@ -293,11 +293,46 @@ curl -N -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
 ```
 
 事件语义：`sources`（引用列表，`index` 与答案里的 `[n]` 对应）、`delta`（增量文本）、
-`done`（`elapsed_ms`、`sources`）、`error`（模型中途失败，带 `code` / `message`）。
+`done`（`elapsed_ms`、`sources`；FAQ 命中时额外带 `faq_id` / `match_type`，不带 `qa_record_id`）、
+`error`（模型中途失败，带 `code` / `message`）。
 零命中不调用模型，直接回一段固定说明；前端「知识问答」页按同一事件流渲染并支持停止生成。
 
 `503`（`code=50301`）只覆盖两种配置缺失：没有 embedding（无法检索）、没有 LLM（无法作答）。
-先看 `.env` 的 `EMBEDDING_API_KEY` / `LLM_API_KEY`，再确认目标版本 `index_status` 为 `ready`。
+FAQ **精确命中**不依赖模型配置，即使 embedding / LLM 缺失也会照常返回；
+语义命中与常规 RAG 仍需先看 `.env` 的 `EMBEDDING_API_KEY` / `LLM_API_KEY`，再确认目标版本 `index_status` 为 `ready`。
+
+### FAQ 缓存
+
+FAQ 把高频且质量稳定的问答沉淀为可复用答案，避免重复检索与生成：
+
+```text
+qa_record(completed)
+  -> 近 30 天 / 同空间 / 同密级 / 排除硬信号与不认可
+  -> question_vec 语义聚类，达到最小次数后形成候选
+  -> 具备 qa:manage 的管理员确认并发布
+  -> PostgreSQL 权威保存；Redis 只做可丢失缓存
+
+/ask 请求
+  -> 规范化 hash 精确命中 -----------------------> FAQ 答案
+  -> 未命中：embed 一次，向量近邻命中 ----------> FAQ 答案
+  -> 仍未命中：复用同一向量进入原 RAG 流程
+```
+
+命中只写 `faq_hit_log` 与审计，不写 `qa_record`，因此不会把缓存命中反向喂给高频统计。
+
+管理入口：「FAQ 缓存」（`/qa/faq`，需要 `qa:manage`），可确认候选、编辑答案、维护别名、下架/重新发布、查看命中日志。
+候选生成由 Celery beat 按 `FAQ_CANDIDATE_SCHEDULE` 周期执行；发布/编辑/下架后先提交 PostgreSQL，再删除对应 Redis 键，读未命中时回填。
+
+上线步骤：
+
+```bash
+alembic upgrade head                  # 创建 FAQ 相关表（expand-only）
+# 保持 FAQ_ENABLED=false 部署代码；先让 beat 生成候选并由管理员确认
+# 然后在 .env 中设 FAQ_ENABLED=true 并重启后端/worker/beat
+# 回滚只需把 FAQ_ENABLED=false，表结构保留
+```
+
+蓝绿共享 Redis 时，通过 `FAQ_CACHE_VERSION` 从 `v1` 切到 `v2` 即可隔离新旧缓存结构，旧键靠 TTL 自然过期。
 
 ### 当前边界与后续改造
 

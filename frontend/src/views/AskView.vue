@@ -29,6 +29,7 @@ const stopRequested = ref(false)
 /* ------------------------------- 反馈 ------------------------------- */
 
 const currentRecordId = ref('')
+const currentFaqId = ref('')
 const currentFeedback = ref<QaFeedback | null>(null)
 const lastRecordId = ref('')
 const lastFeedback = ref<QaFeedback | null>(null)
@@ -52,10 +53,18 @@ const streaming = computed(() => phase.value === 'streaming')
 const canAsk = computed(() => question.value.trim().length > 0 && !streaming.value)
 const showEmpty = computed(() => phase.value === 'done' && sources.value.length === 0)
 const canGiveFeedback = computed(
-  () => phase.value === 'done' && !!currentRecordId.value && !streaming.value,
+  () =>
+    phase.value === 'done' &&
+    !!currentRecordId.value &&
+    !currentFaqId.value &&
+    !streaming.value,
 )
 const showLastFeedback = computed(
-  () => phase.value === 'idle' && !!lastFeedback.value && !currentRecordId.value,
+  () =>
+    phase.value === 'idle' &&
+    !!lastFeedback.value &&
+    !currentRecordId.value &&
+    !currentFaqId.value,
 )
 const feedbackNeedsNote = computed(
   () => feedbackForm.rating === 'dislike' && feedbackForm.reason === 'other',
@@ -85,6 +94,7 @@ function resetAnswer(): void {
   expanded.value = []
   stopRequested.value = false
   currentRecordId.value = ''
+  currentFaqId.value = ''
   currentFeedback.value = null
 }
 
@@ -125,7 +135,8 @@ async function ask(): Promise<void> {
         onDone: (payload) => {
           phase.value = 'done'
           elapsed.value = payload.elapsed_ms
-          currentRecordId.value = payload.qa_record_id
+          currentRecordId.value = payload.qa_record_id ?? ''
+          currentFaqId.value = payload.faq_id ?? ''
           if (payload.qa_record_id) {
             localStorage.setItem(LAST_RECORD_KEY, payload.qa_record_id)
           }
@@ -328,6 +339,9 @@ function onKeydown(event: KeyboardEvent): void {
           <h3>回答</h3>
           <el-tag size="small" :type="statusType[phase]" effect="light">
             {{ statusText[phase] }}
+          </el-tag>
+          <el-tag v-if="currentFaqId" size="small" type="success" effect="plain">
+            FAQ 命中
           </el-tag>
           <span v-if="phase === 'done' && elapsed > 0" class="muted small">
             用时 {{ (elapsed / 1000).toFixed(1) }}s

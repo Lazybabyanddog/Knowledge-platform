@@ -28,6 +28,7 @@ const ICONS: Record<string, string> = {
   reviews: 'Stamp',
   'review-flows': 'Operation',
   'qa-triage': 'ChatLineSquare',
+  faq: 'Collection',
   users: 'User',
   departments: 'OfficeBuilding',
   roles: 'Key',

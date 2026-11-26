@@ -14,10 +14,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.config import settings
 from app.core.deps import Principal, client_ip, require_permission
 from app.core.exceptions import ServiceUnavailableError
 from app.domain.enums import QaAnswerStatus
+from app.domain.faq import FaqMatchType
 from app.domain.policies import Permission
+from app.infra.cache.faq_cache import FaqCache
 from app.infra.db.session import get_db
 from app.infra.llm import provider
 from app.schemas.query_rewrite import RewriteRunRequest, RewriteTrace
@@ -27,6 +30,7 @@ from app.schemas.retrieval import (
     RetrievalSearchResponse,
     RetrievalSource,
 )
+from app.services.faq_service import FaqService
 from app.services.qa_service import QaService
 from app.services.query_rewrite.service import QueryRewriteService
 from app.services.retrieval_service import (
@@ -101,14 +105,43 @@ async def ask(
     principal: ReadPrincipal,
     db: DbSession,
 ) -> StreamingResponse:
-    # 在开始流式响应之前判断，保证调用方拿到的是 503 而不是半截事件流
+    started = time.perf_counter()
+    service = RetrievalService(db)
+    ip = client_ip(request)
+
+    reused_vector: list[float] | None = None
+    if settings.faq_enabled:
+        faq_service = FaqService(db, FaqCache())
+        faq_entry, faq_match, reused_vector = await run_in_threadpool(
+            faq_service.resolve_hit, principal, payload.question
+        )
+        if faq_entry is not None and faq_match is not None:
+            await run_in_threadpool(
+                faq_service.record_hit,
+                principal,
+                faq_entry,
+                match_type=faq_match,
+                question=payload.question,
+                ip=ip,
+            )
+            await run_in_threadpool(service.record_ask, principal, payload.question, 0, ip=ip)
+            await run_in_threadpool(db.commit)
+            return StreamingResponse(
+                _faq_event_stream(faq_entry, faq_match, started),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+
+    # FAQ 未命中时才检查模型配置：精确命中在模型不可用时仍可回答
     if not provider.is_embedding_configured():
         raise ServiceUnavailableError("未配置 embedding 模型，无法检索")
     if not provider.is_llm_configured():
         raise ServiceUnavailableError("未配置 LLM，无法生成回答")
 
-    started = time.perf_counter()
-    service = RetrievalService(db)
     try:
         hits, question_vec = await run_in_threadpool(
             service.search_with_vector,
@@ -116,6 +149,7 @@ async def ask(
             payload.question,
             top_k=payload.top_k,
             doc_type=payload.doc_type,
+            vector=reused_vector,
         )
     except RetrievalUnavailable as exc:
         raise ServiceUnavailableError(str(exc)) from exc
@@ -155,6 +189,32 @@ async def ask(
 def _sse(event: str, data: dict[str, Any]) -> str:
     """单行 JSON：事件以空行分隔，data 内不能有裸换行。"""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _faq_event_stream(
+    entry: Any,
+    match_type: FaqMatchType,
+    started: float,
+) -> AsyncIterator[str]:
+    """FAQ 命中复用 sources/delta/done 事件，但不产生 qa_record_id。"""
+    sources: list[dict[str, Any]] = []
+    for index, raw in enumerate(entry.sources or [], start=1):
+        source = dict(raw) if isinstance(raw, dict) else {}
+        source.setdefault("index", index)
+        sources.append(source)
+
+    yield _sse("sources", {"sources": sources})
+    yield _sse("delta", {"text": entry.answer})
+    yield _sse(
+        "done",
+        {
+            "elapsed_ms": _elapsed(started),
+            "sources": len(sources),
+            "faq_id": str(entry.id),
+            "match_type": match_type.value,
+            "glossary_lines": 0,
+        },
+    )
 
 
 async def _event_stream(

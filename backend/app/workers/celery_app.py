@@ -3,8 +3,23 @@
 from __future__ import annotations
 
 from celery import Celery
+from celery.schedules import crontab
 
 from app.core.config import settings
+
+
+def _faq_crontab(value: str) -> crontab:
+    parts = (value or "").split()
+    if len(parts) != 5:
+        return crontab(minute=15, hour=2)
+    return crontab(
+        minute=parts[0],
+        hour=parts[1],
+        day_of_month=parts[2],
+        month_of_year=parts[3],
+        day_of_week=parts[4],
+    )
+
 
 celery_app = Celery(
     "ai_platform",
@@ -45,7 +60,11 @@ celery_app.conf.update(
         "watchdog-sweep-stale-tasks": {
             "task": "watchdog.sweep",
             "schedule": float(settings.task_watchdog_interval_seconds),
-        }
+        },
+        "faq-generate-candidates": {
+            "task": "faq.generate_candidates",
+            "schedule": _faq_crontab(settings.faq_candidate_schedule),
+        },
     },
     task_routes={
         # 解析与抽取都是长任务，共用一个队列，部署时一个 worker 即可消费
@@ -57,6 +76,7 @@ celery_app.conf.update(
         "index.purge": {"queue": "parse"},
         # 看护很轻，但仍走同一队列避免额外部署；它只做状态收尾与重投
         "watchdog.sweep": {"queue": "parse"},
+        "faq.generate_candidates": {"queue": "parse"},
     },
 )
 

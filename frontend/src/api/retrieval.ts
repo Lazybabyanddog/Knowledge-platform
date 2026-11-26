@@ -53,7 +53,11 @@ function dispatch(event: SseEvent, handlers: AskHandlers): void {
       handlers.onDone?.({
         elapsed_ms: Number(payload.elapsed_ms ?? 0),
         sources: Number(payload.sources ?? 0),
-        qa_record_id: String(payload.qa_record_id ?? ''),
+        qa_record_id: payload.qa_record_id ? String(payload.qa_record_id) : undefined,
+        faq_id: payload.faq_id ? String(payload.faq_id) : undefined,
+        match_type: payload.match_type === 'exact' || payload.match_type === 'semantic'
+          ? payload.match_type
+          : undefined,
       })
       break
     case 'error':

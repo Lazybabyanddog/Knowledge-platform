@@ -12,6 +12,13 @@ from app.infra.db.models.extraction_task import (
     ExtractionTask,
     ExtractionTaskAttempt,
 )
+from app.infra.db.models.faq import (
+    FaqAlias,
+    FaqCandidate,
+    FaqEntry,
+    FaqHitLog,
+    FaqSourceDocument,
+)
 from app.infra.db.models.ontology import OntologyClass, OntologyRelation
 from app.infra.db.models.parse_strategy import ParseStrategy
 from app.infra.db.models.permission import Permission, RolePermission
@@ -36,6 +43,11 @@ __all__ = [
     "ExtractionBatchCheckpoint",
     "ExtractionTask",
     "ExtractionTaskAttempt",
+    "FaqAlias",
+    "FaqCandidate",
+    "FaqEntry",
+    "FaqHitLog",
+    "FaqSourceDocument",
     "OntologyClass",
     "OntologyRelation",
     "ParseBlock",

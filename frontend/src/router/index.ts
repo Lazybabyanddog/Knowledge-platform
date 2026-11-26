@@ -103,6 +103,12 @@ export const appRoutes: RouteRecordRaw[] = [
         meta: { title: '问答治理', group: '知识治理', permission: 'qa:manage' },
       },
       {
+        path: 'qa/faq',
+        name: 'faq',
+        component: () => import('@/views/FaqView.vue'),
+        meta: { title: 'FAQ 缓存', group: '知识治理', permission: 'qa:manage' },
+      },
+      {
         path: 'reviews',
         name: 'reviews',
         component: () => import('@/views/ReviewsView.vue'),
