@@ -5,6 +5,42 @@ OpenSpec 驱动的企业知识库后端：文档管理、解析流水线、本�
 
 需求与任务见 `openspec/changes/knowledge-base-platform/`。
 
+## 功能展示
+
+### 文档详情
+
+上传、版本、解析状态与索引状态集中在同一页面，可原地触发解析/重解析并查看产物块。
+
+![文档详情](docs/pic/文档详情.png)
+
+### 解析策略
+
+按文档类型绑定引擎与配置（`pdf_layout` / `mineru` / `office` / `html_dom` / `ocr` / `plain_text`），
+保存时即校验引擎与 `doc_type` 的兼容性，每种类型至多一个默认策略。
+
+![解析策略](docs/pic/解析策略.png)
+
+### 实体抽取
+
+解析产物经 `chunk → classify → extract → validate/repair → dedupe` 落库为 `proposed` 候选，
+人工确认、改名、拒绝、合并后才进入图谱。
+
+![实体抽取](docs/pic/实体抽取.png)
+
+### 知识图谱
+
+以本体（实体类 / 关系类型）为约束的实体关系图，支持按深度、按文档、按状态过滤，
+并双向追溯证据块与页码。
+
+![图谱展示](docs/pic/图谱展示.png)
+
+### 知识问答
+
+发布即建索引，检索走 pgvector 余弦近邻；问答以 SSE 流式返回 `sources` → `delta` → `done`，
+答案中的 `[n]` 与引用列表一一对应，高频问答沉淀为 FAQ 缓存。
+
+![问答](docs/pic/问答.png)
+
 ## 目录
 
 ```
@@ -129,6 +165,18 @@ POST   /api/v1/ontology/sync                        # 手工重放投影，返�
 - 编码以字母开头，仅含字母、数字与下划线，总长 2–64，**大小写均可且大小写敏感**（`HAS_PLAINTIFF` 与 `has_plaintiff` 是两个编码）。
 - `status` 创建时必传，`0` = 有效、`1` = 失效；`PATCH` 时可选但只接受 `0`/`1`。失效定义不出现在默认列表中，也不参与抽取约束。
 - 兼容性：旧客户端传 `"active"`/`"disabled"` 或不传 `status` 会返回 400；升级迁移会把存量定义的 `status` 统一置 `0`。
+
+公共属性组用于多个**不同实体类**复用同一组字段，不建立类继承：
+
+```bash
+GET    /api/v1/ontology/attribute-groups
+POST   /api/v1/ontology/attribute-groups            {"code": "person_base", "name": "人员基础", "attributes": {...}, "status": 0}
+PATCH  /api/v1/ontology/attribute-groups/<id>       {"attributes": {...}, "status": 0}
+DELETE /api/v1/ontology/attribute-groups/<id>       # 被类引用时返回 409
+POST   /api/v1/ontology/classes                     {"attribute_group_ids": ["<组 id>"], "attributes": {...}}
+```
+
+类的 `attributes` 只保存本地属性；有效属性 = 引用组属性 + 本地属性，响应里通过 `effective_attributes` 返回，前端不能把它回填为本地属性。组间或组与本地属性编码冲突返回 409；解除组引用导致标识键失效同样返回 409。改组只影响后续抽取，不回填历史实体。
 
 抽取链路（`app/pipelines/extract/`）：`chunk_blocks → classify_blocks → extract_entities → extract_relations → schema_validate`，
 校验不通过时走 `repair_output` 回环（默认最多 2 次），仍不合法则整批跳过；最后 `dedupe_candidates → persist_candidates`

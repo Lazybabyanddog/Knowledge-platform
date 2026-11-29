@@ -12,6 +12,10 @@ from app.core.deps import Principal, client_ip, require_permission
 from app.domain.policies import Permission
 from app.infra.db.session import get_db
 from app.schemas.ontology import (
+    OntologyAttributeGroupCreateRequest,
+    OntologyAttributeGroupItem,
+    OntologyAttributeGroupListResponse,
+    OntologyAttributeGroupUpdateRequest,
     OntologyClassCreateRequest,
     OntologyClassItem,
     OntologyClassListResponse,
@@ -28,6 +32,68 @@ ReadPrincipal = Annotated[Principal, Depends(require_permission(Permission.GRAPH
 ManagePrincipal = Annotated[Principal, Depends(require_permission(Permission.ONTOLOGY_MANAGE))]
 
 router = APIRouter(prefix="/ontology", tags=["本体管理"])
+
+
+@router.get(
+    "/attribute-groups",
+    response_model=OntologyAttributeGroupListResponse,
+    summary="公共属性组列表",
+)
+def list_attribute_groups(
+    principal: ReadPrincipal,
+    db: DbSession,
+    include_disabled: Annotated[bool, Query()] = False,
+) -> OntologyAttributeGroupListResponse:
+    return OntologyService(db).list_attribute_groups(
+        principal, include_disabled=include_disabled
+    )
+
+
+@router.post(
+    "/attribute-groups",
+    response_model=OntologyAttributeGroupItem,
+    status_code=201,
+    summary="新建公共属性组",
+)
+def create_attribute_group(
+    payload: OntologyAttributeGroupCreateRequest,
+    request: Request,
+    principal: ManagePrincipal,
+    db: DbSession,
+) -> OntologyAttributeGroupItem:
+    return OntologyService(db).create_attribute_group(
+        principal, payload, ip=client_ip(request)
+    )
+
+
+@router.patch(
+    "/attribute-groups/{group_id}",
+    response_model=OntologyAttributeGroupItem,
+    summary="修改公共属性组",
+)
+def update_attribute_group(
+    group_id: uuid.UUID,
+    payload: OntologyAttributeGroupUpdateRequest,
+    request: Request,
+    principal: ManagePrincipal,
+    db: DbSession,
+) -> OntologyAttributeGroupItem:
+    return OntologyService(db).update_attribute_group(
+        principal, group_id, payload, ip=client_ip(request)
+    )
+
+
+@router.delete("/attribute-groups/{group_id}", summary="删除公共属性组")
+def delete_attribute_group(
+    group_id: uuid.UUID,
+    request: Request,
+    principal: ManagePrincipal,
+    db: DbSession,
+) -> dict[str, bool]:
+    OntologyService(db).delete_attribute_group(
+        principal, group_id, ip=client_ip(request)
+    )
+    return {"deleted": True}
 
 
 @router.get("/classes", response_model=OntologyClassListResponse, summary="实体类列表")

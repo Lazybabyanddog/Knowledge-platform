@@ -1,5 +1,10 @@
 import { http } from './http'
-import type { AttributeDef, OntologyClass, OntologyRelation } from './types'
+import type {
+  AttributeDef,
+  OntologyAttributeGroup,
+  OntologyClass,
+  OntologyRelation,
+} from './types'
 
 export interface OntologyClassInput {
   code?: string
@@ -8,6 +13,15 @@ export interface OntologyClassInput {
   parent_id: string | null
   attributes: Record<string, AttributeDef>
   identity_keys: string[]
+  attribute_group_ids: string[]
+  status: 0 | 1
+}
+
+export interface OntologyAttributeGroupInput {
+  code?: string
+  name: string
+  description: string | null
+  attributes: Record<string, AttributeDef>
   status: 0 | 1
 }
 
@@ -22,6 +36,18 @@ export interface OntologyRelationInput {
 }
 
 export const ontologyApi = {
+  attributeGroups: (includeDisabled = false) =>
+    http.get<{ items: OntologyAttributeGroup[]; total: number; version: number }>(
+      '/ontology/attribute-groups',
+      { include_disabled: includeDisabled },
+    ),
+  createAttributeGroup: (body: OntologyAttributeGroupInput & { code: string }) =>
+    http.post<OntologyAttributeGroup>('/ontology/attribute-groups', body),
+  updateAttributeGroup: (id: string, body: Omit<OntologyAttributeGroupInput, 'code'>) =>
+    http.patch<OntologyAttributeGroup>(`/ontology/attribute-groups/${id}`, body),
+  deleteAttributeGroup: (id: string) =>
+    http.delete<{ deleted: boolean }>(`/ontology/attribute-groups/${id}`),
+
   classes: (includeDisabled = false) =>
     http.get<{ items: OntologyClass[]; total: number; version: number }>('/ontology/classes', {
       include_disabled: includeDisabled,

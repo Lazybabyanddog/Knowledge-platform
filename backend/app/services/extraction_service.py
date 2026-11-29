@@ -43,6 +43,7 @@ from app.infra.db.models import (
     ExtractionBatchCheckpoint,
     ExtractionTask,
     ExtractionTaskAttempt,
+    OntologyAttributeGroup,
     OntologyClass,
     OntologyRelation,
     ParseTask,
@@ -64,7 +65,11 @@ from app.schemas.knowledge import (
 )
 from app.schemas.task import TaskActions, TaskErrorInfo, TaskProgress, TaskSkipReason
 from app.services.audit_service import AuditService
-from app.services.ontology_service import ontology_schema_snapshot
+from app.services.ontology_service import (
+    attribute_group_snapshot,
+    merge_attributes,
+    ontology_schema_snapshot,
+)
 from app.services.task_recovery import (
     auto_retry_allowed,
     budget_of,
@@ -252,15 +257,25 @@ def _attempt_item(row: ExtractionTaskAttempt) -> ExtractionAttemptItem:
 def ontology_payload(
     classes: dict[str, OntologyClass],
     relations: dict[str, OntologyRelation],
+    class_groups: dict[uuid.UUID, list[OntologyAttributeGroup]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """把本体 ORM 行转成抽取器与校验器都接受的普通字典。"""
     code_by_id = {row.id: row.code for row in classes.values()}
+    groups_by_class = class_groups or {}
     class_dicts = {
         row.code: {
             "code": row.code,
             "name": row.name,
             "description": row.description,
-            "attributes": row.attributes or {},
+            "attributes": merge_attributes(
+                row.attributes or {},
+                [
+                    (group.code, group.attributes or {})
+                    for group in groups_by_class.get(row.id, [])
+                ],
+                strict=False,
+                class_code=row.code,
+            ),
             "identity_keys": list(row.identity_keys or []),
             "aliases": [row.name],
         }
@@ -975,6 +990,7 @@ class ExtractionService:
     ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
         config = dict(task.config or {})
         classes, relations = ontology_schema_snapshot(self.db, task.workspace_id)
+        class_groups = attribute_group_snapshot(self.db, task.workspace_id)
         class_codes = set(config.get("class_codes") or [])
         relation_codes = set(config.get("relation_codes") or [])
         if class_codes:
@@ -983,7 +999,7 @@ class ExtractionService:
             relations = {
                 code: row for code, row in relations.items() if code in relation_codes
             }
-        class_dicts, relation_dicts = ontology_payload(classes, relations)
+        class_dicts, relation_dicts = ontology_payload(classes, relations, class_groups)
         if not class_dicts:
             raise OntologyMissingError("触发时的本体实体类已被禁用或删除，请重新触发抽取")
         # 关系类型的端点若不在冻结的类里，抽取时无法校验，直接剔除

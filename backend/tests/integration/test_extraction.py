@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 import uuid
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.domain.enums import OntologyStatus
+from app.domain.knowledge import KIND_IDENTITY, compute_identity
 from app.infra.db.models import (
     AppUser,
     ExtractionTask,
@@ -31,11 +33,13 @@ from app.infra.db.models import (
 from app.infra.db.session import SessionLocal
 from app.infra.graph.driver import graph_session
 from app.infra.llm import LLMPermanentError, LLMTransientError
+from app.infra.llm.prompts import ontology_prompt
 from app.pipelines.extract.extractor import (
     BatchExtraction,
     RuleBasedExtractor,
     set_extractor,
 )
+from app.pipelines.extract.validators import coerce_attributes
 from app.services.extraction_service import ExtractionService, set_dispatcher
 from app.services.task_watchdog import sweep_stale_tasks
 
@@ -1161,3 +1165,79 @@ def test_concurrent_persist_keeps_document_ids_from_both_writes(
         )
     assert len(records) == 1
     assert set(records[0]["ids"]) == set(documents)
+
+
+def test_frozen_ontology_merges_shared_attributes(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    db: Session,
+    ontology_terms: dict[str, str],
+) -> None:
+    group_resp = client.post(
+        "/api/v1/ontology/attribute-groups",
+        headers=auth_headers,
+        json={
+            "code": f"person_base_{uuid.uuid4().hex[:6]}",
+            "name": "人员基础",
+            "status": 0,
+            "attributes": {
+                "employee_no": {
+                    "code": "employee_no",
+                    "name": "工号",
+                    "type": "string",
+                    "description": "公司内部工号",
+                    "required": True,
+                }
+            },
+        },
+    )
+    assert group_resp.status_code == 201, group_resp.text
+    group = group_resp.json()["data"]
+    group_id = group["id"]
+    person_id = ontology_terms["person_id"]
+    person_code = ontology_terms["person"]
+
+    attached = client.patch(
+        f"/api/v1/ontology/classes/{person_id}",
+        headers=auth_headers,
+        json={"attribute_group_ids": [group_id], "identity_keys": ["employee_no"]},
+    )
+    assert attached.status_code == 200, attached.text
+
+    try:
+        admin = (
+            db.query(AppUser)
+            .filter(AppUser.username == settings.seed_admin_username)
+            .one()
+        )
+        task = SimpleNamespace(
+            workspace_id=admin.workspace_id,
+            config={"class_codes": [person_code]},
+        )
+        classes, relations = ExtractionService(db)._frozen_ontology(task)
+
+        assert "employee_no" in classes[person_code]["attributes"]
+        prompt = ontology_prompt([classes[person_code]], list(relations.values()))
+        assert "employee_no" in prompt
+
+        cleaned, problems = coerce_attributes(
+            {"employee_no": "E001"}, classes[person_code]["attributes"]
+        )
+        assert cleaned == {"employee_no": "E001"}
+        assert problems == []
+
+        kind, value = compute_identity(
+            classes[person_code],
+            {"employee_no": "E001"},
+            "张伟",
+            ["工号 E001，姓名张伟"],
+        )
+        assert kind == KIND_IDENTITY
+        assert value == "E001"
+    finally:
+        client.patch(
+            f"/api/v1/ontology/classes/{person_id}",
+            headers=auth_headers,
+            json={"attribute_group_ids": [], "identity_keys": []},
+        )
+        client.delete(f"/api/v1/ontology/attribute-groups/{group_id}", headers=auth_headers)

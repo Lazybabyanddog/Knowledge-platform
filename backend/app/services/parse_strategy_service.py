@@ -251,7 +251,18 @@ class ParseStrategyService:
 
         default = self.strategies.find_default(workspace_id, doc_type)
         if default is None:
-            raise BadRequestError(f"文档类型 {doc_type} 未配置默认解析策略")
+            # 「有策略但没设默认」是最常见的误操作，报错要直接指到操作上
+            usable = self.strategies.count_active_keys(workspace_id, doc_type)
+            if usable:
+                raise BadRequestError(
+                    f"文档类型 {doc_type} 未配置默认解析策略："
+                    f"已有 {usable} 个可用策略但都没有设为默认，"
+                    "请到「解析策略」页点击“设为默认”后重试"
+                )
+            raise BadRequestError(
+                f"文档类型 {doc_type} 未配置默认解析策略："
+                "请先在「解析策略」页新建策略并勾选“设为默认”"
+            )
         return default
 
     def _get_or_404(self, principal: Principal, strategy_id: uuid.UUID) -> ParseStrategy:

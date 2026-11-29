@@ -60,6 +60,19 @@ class ParseStrategyRepository:
             .limit(1)
         )
 
+    def count_active_keys(self, workspace_id: uuid.UUID, doc_type: str) -> int:
+        """该类型下仍可用的策略组数量（按 strategy_key 去重，不算历史版本）。"""
+        return int(
+            self.db.scalar(
+                select(func.count(func.distinct(ParseStrategy.strategy_key))).where(
+                    ParseStrategy.workspace_id == workspace_id,
+                    ParseStrategy.doc_type == doc_type,
+                    ParseStrategy.status == StrategyStatus.ACTIVE.value,
+                )
+            )
+            or 0
+        )
+
     def find_default(self, workspace_id: uuid.UUID, doc_type: str) -> ParseStrategy | None:
         return self.db.scalar(
             select(ParseStrategy).where(

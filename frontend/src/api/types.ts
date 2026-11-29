@@ -368,15 +368,35 @@ export interface AttributeDef {
   items_type: AttributeType | null
 }
 
+export interface OntologyAttributeGroupRef {
+  id: string
+  code: string
+  name: string
+  status: 0 | 1
+  version: number
+  attributes: Record<string, AttributeDef>
+}
+
+export interface OntologyAttributeGroup extends OntologyAttributeGroupRef {
+  description: string | null
+  class_count: number
+  created_at: string
+  updated_at: string
+}
+
 export interface OntologyClass {
   id: string
   code: string
   name: string
   description: string | null
   parent_id: string | null
+  /** 本类自己的属性；公共属性组里的字段不写回这里 */
   attributes: Record<string, AttributeDef>
   /** 标识属性编码：取到值即按"标识身份"跨文档对齐 */
   identity_keys: string[]
+  attribute_groups: OntologyAttributeGroupRef[]
+  /** 公共属性组 + 本地属性的合并结果，只读 */
+  effective_attributes: Record<string, AttributeDef>
   version: number
   /** 0 有效、1 失效 */
   status: 0 | 1

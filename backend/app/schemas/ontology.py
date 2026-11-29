@@ -150,6 +150,98 @@ class _AttributeMixin(BaseModel):
         return _dump_attributes(self.attributes)
 
 
+class OntologyAttributeGroupCreateRequest(_AttributeMixin):
+    """公共属性组的创建请求。"""
+
+    code: str = Field(pattern=_CODE_PATTERN)
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=2000)
+    status: Literal[0, 1]
+
+
+class OntologyAttributeGroupUpdateRequest(BaseModel):
+    """公共属性组的更新请求；编码不可修改。"""
+
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=2000)
+    attributes: dict[str, AttributeDef] | None = None
+    status: Literal[0, 1] | None = None
+
+    @field_validator("attributes", mode="before")
+    @classmethod
+    def _upgrade_optional(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        return normalize_attributes(value)
+
+    @model_validator(mode="after")
+    def _check_optional_map(self) -> Any:
+        if self.attributes is None:
+            return self
+        if len(self.attributes) > MAX_ATTRIBUTES:
+            raise ValueError(f"属性定义不得超过 {MAX_ATTRIBUTES} 个")
+        for code, attribute in self.attributes.items():
+            if attribute.code != code:
+                raise ValueError(f"属性 {code} 的 code 字段与键不一致")
+        return self
+
+    def attributes_payload(self) -> dict[str, Any] | None:
+        if self.attributes is None:
+            return None
+        return _dump_attributes(self.attributes)
+
+
+class OntologyAttributeGroupRef(BaseModel):
+    """实体类响应里引用组的摘要，用于展示来源和编辑时回填选择。"""
+
+    id: str
+    code: str
+    name: str
+    status: int
+    version: int
+    attributes: dict[str, AttributeDef] = Field(default_factory=dict)
+
+    @field_validator("attributes", mode="before")
+    @classmethod
+    def _upgrade(cls, value: Any) -> Any:
+        return normalize_attributes(value, lenient=True)
+
+
+class OntologyAttributeGroupItem(BaseModel):
+    id: str
+    code: str
+    name: str
+    description: str | None = None
+    attributes: dict[str, AttributeDef] = Field(default_factory=dict)
+    version: int
+    status: int
+    class_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("attributes", mode="before")
+    @classmethod
+    def _upgrade(cls, value: Any) -> Any:
+        return normalize_attributes(value, lenient=True)
+
+
+class OntologyAttributeGroupListResponse(BaseModel):
+    items: list[OntologyAttributeGroupItem]
+    total: int
+    version: int
+
+
+def _validate_group_ids(value: list[UUID] | None) -> list[UUID] | None:
+    if value is None:
+        return None
+    seen: set[UUID] = set()
+    for item in value:
+        if item in seen:
+            raise ValueError("公共属性组引用重复")
+        seen.add(item)
+    return value
+
+
 class OntologyClassCreateRequest(_AttributeMixin):
     code: str = Field(pattern=_CODE_PATTERN)
     name: str = Field(min_length=1, max_length=128)
@@ -157,11 +249,17 @@ class OntologyClassCreateRequest(_AttributeMixin):
     parent_id: UUID | None = None
     identity_keys: list[str] = Field(default_factory=list)
     status: Literal[0, 1]
+    attribute_group_ids: list[UUID] = Field(default_factory=list)
 
     @field_validator("identity_keys")
     @classmethod
     def _check_identity_keys(cls, value: list[str]) -> list[str]:
         return _validate_identity_keys(value)
+
+    @field_validator("attribute_group_ids")
+    @classmethod
+    def _check_group_ids(cls, value: list[UUID]) -> list[UUID]:
+        return _validate_group_ids(value) or []
 
 
 class OntologyClassUpdateRequest(BaseModel):
@@ -171,6 +269,7 @@ class OntologyClassUpdateRequest(BaseModel):
     attributes: dict[str, AttributeDef] | None = None
     identity_keys: list[str] | None = None
     status: Literal[0, 1] | None = None
+    attribute_group_ids: list[UUID] | None = None
 
     @field_validator("attributes", mode="before")
     @classmethod
@@ -196,6 +295,11 @@ class OntologyClassUpdateRequest(BaseModel):
         if value is None:
             return None
         return _validate_identity_keys(value)
+
+    @field_validator("attribute_group_ids")
+    @classmethod
+    def _check_group_ids(cls, value: list[UUID] | None) -> list[UUID] | None:
+        return _validate_group_ids(value)
 
     def attributes_payload(self) -> dict[str, Any] | None:
         if self.attributes is None:
@@ -225,6 +329,8 @@ class OntologyClassItem(BaseModel):
     parent_id: str | None = None
     attributes: dict[str, AttributeDef] = Field(default_factory=dict)
     identity_keys: list[str] = Field(default_factory=list)
+    attribute_groups: list[OntologyAttributeGroupRef] = Field(default_factory=list)
+    effective_attributes: dict[str, AttributeDef] = Field(default_factory=dict)
     version: int
     status: int
     created_at: datetime
@@ -233,6 +339,11 @@ class OntologyClassItem(BaseModel):
     @field_validator("attributes", mode="before")
     @classmethod
     def _upgrade(cls, value: Any) -> Any:
+        return normalize_attributes(value, lenient=True)
+
+    @field_validator("effective_attributes", mode="before")
+    @classmethod
+    def _upgrade_effective(cls, value: Any) -> Any:
         return normalize_attributes(value, lenient=True)
 
 

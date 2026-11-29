@@ -284,6 +284,8 @@ def test_missing_default_strategy_blocks_trigger(
     status_code, body = _trigger(client, auth_headers, document, parse_cleanup)
     assert status_code == 400
     assert "未配置默认解析策略" in body["message"]
+    # 报错必须指向可操作的动作，而不是让用户以为策略没建成功
+    assert "设为默认" in body["message"]
 
 
 def test_trigger_then_execute_produces_blocks(

@@ -11,12 +11,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.infra.db.models import AuditLog, OntologyClass, OntologyRelation
+from app.infra.db.models import (
+    AuditLog,
+    OntologyAttributeGroup,
+    OntologyClass,
+    OntologyRelation,
+)
 from app.infra.db.session import SessionLocal
 from app.infra.graph.driver import graph_session
 
 CLASSES = "/api/v1/ontology/classes"
 RELATIONS = "/api/v1/ontology/relations"
+GROUPS = "/api/v1/ontology/attribute-groups"
 
 
 @pytest.fixture
@@ -28,6 +34,9 @@ def ontology_cleanup(graph_db: None) -> Iterator[list[str]]:
     try:
         session.execute(delete(OntologyRelation).where(OntologyRelation.code.in_(codes)))
         session.execute(delete(OntologyClass).where(OntologyClass.code.in_(codes)))
+        session.execute(
+            delete(OntologyAttributeGroup).where(OntologyAttributeGroup.code.in_(codes))
+        )
         session.commit()
     finally:
         session.close()
@@ -50,16 +59,48 @@ def _create_class(
     name: str = "测试实体类",
     parent_id: str | None = None,
     status: int = 0,
+    attributes: dict[str, Any] | None = None,
+    attribute_group_ids: list[str] | None = None,
+    identity_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "code": code,
         "name": name,
-        "attributes": {"owner": "string"},
+        "attributes": attributes if attributes is not None else {"owner": "string"},
         "status": status,
     }
     if parent_id:
         payload["parent_id"] = parent_id
+    if attribute_group_ids is not None:
+        payload["attribute_group_ids"] = attribute_group_ids
+    if identity_keys is not None:
+        payload["identity_keys"] = identity_keys
     resp = client.post(CLASSES, headers=headers, json=payload)
+    assert resp.status_code == 201, resp.text
+    cleanup.append(code)
+    return resp.json()["data"]
+
+
+def _create_group(
+    client: TestClient,
+    headers: dict[str, str],
+    cleanup: list[str],
+    *,
+    code: str,
+    attributes: dict[str, Any],
+    name: str = "公共属性组",
+    status: int = 0,
+) -> dict[str, Any]:
+    resp = client.post(
+        GROUPS,
+        headers=headers,
+        json={
+            "code": code,
+            "name": name,
+            "attributes": attributes,
+            "status": status,
+        },
+    )
     assert resp.status_code == 201, resp.text
     cleanup.append(code)
     return resp.json()["data"]
@@ -646,6 +687,466 @@ def test_relation_attributes_roundtrip(
     data = updated.json()["data"]
     assert set(data["attributes"]) == {"amount", "round"}
     assert data["version"] > relation["version"]
+
+
+PERSON_ATTRS = {
+    "name": {
+        "code": "name",
+        "name": "姓名",
+        "type": "string",
+        "description": "员工姓名",
+    },
+    "employee_no": {
+        "code": "employee_no",
+        "name": "工号",
+        "type": "string",
+        "description": "公司内部工号",
+    },
+    "company_email": {
+        "code": "company_email",
+        "name": "公司邮箱",
+        "type": "string",
+        "description": "公司邮箱地址",
+    },
+}
+
+
+def test_attribute_group_crud_and_permissions(
+    client: TestClient,
+    db: Session,
+    auth_headers: dict[str, str],
+    role_headers: Callable[[list[str]], dict[str, str]],
+    ontology_cleanup: list[str],
+    graph_db: None,
+) -> None:
+    code = _code("personbase")
+    group = _create_group(
+        client, auth_headers, ontology_cleanup, code=code, attributes=PERSON_ATTRS
+    )
+    assert group["class_count"] == 0
+    assert set(group["attributes"]) == {"name", "employee_no", "company_email"}
+    with graph_session() as graph:
+        projected = graph.run("MATCH (c:Class {code: $code}) RETURN c", code=code).single()
+    assert projected is None
+
+    duplicated = client.post(
+        GROUPS,
+        headers=auth_headers,
+        json={"code": code, "name": "重复组", "attributes": {}, "status": 0},
+    )
+    assert duplicated.status_code == 409
+    assert duplicated.json()["data"]["code"] == code
+
+    viewer = role_headers(["viewer"])
+    assert client.get(GROUPS, headers=viewer).status_code == 200
+    contributor = role_headers(["contributor"])
+    assert (
+        client.post(
+            GROUPS,
+            headers=contributor,
+            json={"code": _code("noperm"), "name": "越权", "status": 0},
+        ).status_code
+        == 403
+    )
+
+    renamed = client.patch(
+        f"{GROUPS}/{group['id']}",
+        headers=auth_headers,
+        json={"name": "人员基础信息", "attributes": {**PERSON_ATTRS, "title": {
+            "code": "title",
+            "name": "职位",
+            "type": "string",
+            "description": "员工职位",
+        }}},
+    )
+    assert renamed.status_code == 200, renamed.text
+    updated = renamed.json()["data"]
+    assert updated["name"] == "人员基础信息"
+    assert updated["version"] > group["version"]
+    assert "title" in updated["attributes"]
+    listed_version = client.get(GROUPS, headers=auth_headers).json()["data"]["version"]
+    assert listed_version >= updated["version"]
+
+    audit = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "ontology.attribute_group_update",
+            AuditLog.object_id == group["id"],
+        )
+    ).one()
+    assert audit.after["version"] == updated["version"]
+
+    deleted = client.delete(f"{GROUPS}/{group['id']}", headers=auth_headers)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"] == {"deleted": True}
+
+
+def _numbered_attributes(count: int) -> dict[str, Any]:
+    return {
+        f"a{index}": {
+            "code": f"a{index}",
+            "name": f"属性 {index}",
+            "type": "string",
+            "description": f"第 {index} 个属性",
+        }
+        for index in range(count)
+    }
+
+
+def test_classes_share_group_attributes_and_keep_local_attributes(
+    client: TestClient,
+    db: Session,
+    auth_headers: dict[str, str],
+    ontology_cleanup: list[str],
+) -> None:
+    group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase"),
+        attributes=PERSON_ATTRS,
+    )
+    class_a = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_a_employee"),
+        name="A 部门员工",
+        attributes={
+            "project_role": {
+                "code": "project_role",
+                "name": "项目角色",
+                "type": "string",
+                "description": "A 部门的项目角色",
+            }
+        },
+        attribute_group_ids=[group["id"]],
+        identity_keys=["employee_no"],
+    )
+    class_b = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_b_employee"),
+        name="B 部门员工",
+        attributes={
+            "region": {
+                "code": "region",
+                "name": "区域",
+                "type": "string",
+                "description": "B 部门负责区域",
+            }
+        },
+        attribute_group_ids=[group["id"]],
+    )
+
+    assert set(class_a["attributes"]) == {"project_role"}
+    assert set(class_b["attributes"]) == {"region"}
+    assert set(class_a["effective_attributes"]) == {
+        "name",
+        "employee_no",
+        "company_email",
+        "project_role",
+    }
+    assert class_a["identity_keys"] == ["employee_no"]
+    assert class_a["attribute_groups"][0]["code"] == group["code"]
+
+    # 改组后两个引用类的有效属性都变化，但本地属性不被复制
+    changed = client.patch(
+        f"{GROUPS}/{group['id']}",
+        headers=auth_headers,
+        json={
+            "attributes": {
+                **PERSON_ATTRS,
+                "department_code": {
+                    "code": "department_code",
+                    "name": "部门编码",
+                    "type": "string",
+                    "description": "组织部门编码",
+                },
+            }
+        },
+    )
+    assert changed.status_code == 200, changed.text
+
+    listed = client.get(CLASSES, headers=auth_headers).json()["data"]["items"]
+    by_code = {item["code"]: item for item in listed}
+    for code in (class_a["code"], class_b["code"]):
+        assert "department_code" in by_code[code]["effective_attributes"]
+    assert set(by_code[class_a["code"]]["attributes"]) == {"project_role"}
+
+    # 只改类名，不应把 effective 属性写回本地
+    renamed = client.patch(
+        f"{CLASSES}/{class_a['id']}",
+        headers=auth_headers,
+        json={"name": "A 部门员工（改名）"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert set(renamed.json()["data"]["attributes"]) == {"project_role"}
+
+    class_audit = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "ontology.class_update",
+            AuditLog.object_id == class_a["id"],
+        )
+    ).one()
+    assert group["code"] in class_audit.after["attribute_groups"]
+    assert class_audit.after["effective_attribute_count"] == 5
+
+
+def test_class_group_conflicts_and_identity_key_reference(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    ontology_cleanup: list[str],
+) -> None:
+    group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase"),
+        attributes=PERSON_ATTRS,
+    )
+    local_conflict = client.post(
+        CLASSES,
+        headers=auth_headers,
+        json={
+            "code": _code("dept_c_employee"),
+            "name": "冲突类",
+            "status": 0,
+            "attributes": {
+                "employee_no": {
+                    "code": "employee_no",
+                    "name": "工号",
+                    "type": "string",
+                    "description": "本地工号",
+                }
+            },
+            "attribute_group_ids": [group["id"]],
+        },
+    )
+    assert local_conflict.status_code == 409, local_conflict.text
+
+    class_b = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_d_employee"),
+        attributes={"owner": "string"},
+        attribute_group_ids=[group["id"]],
+        identity_keys=["employee_no"],
+    )
+
+    blocked_detach = client.patch(
+        f"{CLASSES}/{class_b['id']}",
+        headers=auth_headers,
+        json={"attribute_group_ids": []},
+    )
+    assert blocked_detach.status_code == 409, blocked_detach.text
+    assert "identity_keys" in blocked_detach.json()["data"]
+
+    allowed = client.patch(
+        f"{CLASSES}/{class_b['id']}",
+        headers=auth_headers,
+        json={"attribute_group_ids": [], "identity_keys": []},
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert set(allowed.json()["data"]["effective_attributes"]) == {"owner"}
+
+    second_group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase2"),
+        attributes=PERSON_ATTRS,
+    )
+    group_group_conflict = client.post(
+        CLASSES,
+        headers=auth_headers,
+        json={
+            "code": _code("dept_e_employee"),
+            "name": "冲突类",
+            "status": 0,
+            "attribute_group_ids": [group["id"], second_group["id"]],
+        },
+    )
+    assert group_group_conflict.status_code == 409, group_group_conflict.text
+
+
+def test_group_update_prechecks_all_referencing_classes(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    ontology_cleanup: list[str],
+) -> None:
+    group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase"),
+        attributes={
+            "name": PERSON_ATTRS["name"],
+            "company_email": PERSON_ATTRS["company_email"],
+        },
+    )
+    class_a = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_a_employee"),
+        attributes={
+            "employee_no": {
+                "code": "employee_no",
+                "name": "工号",
+                "type": "string",
+                "description": "本地工号",
+            }
+        },
+        attribute_group_ids=[group["id"]],
+    )
+    _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_b_employee"),
+        attributes={"owner": "string"},
+        attribute_group_ids=[group["id"]],
+        identity_keys=["name"],
+    )
+
+    conflict = client.patch(
+        f"{GROUPS}/{group['id']}",
+        headers=auth_headers,
+        json={
+            "attributes": {
+                **PERSON_ATTRS,
+                "name": PERSON_ATTRS["name"],
+                "company_email": PERSON_ATTRS["company_email"],
+            }
+        },
+    )
+    assert conflict.status_code == 409, conflict.text
+    classes = {item["class_code"] for item in conflict.json()["data"]["classes"]}
+    assert class_a["code"] in classes
+    assert conflict.json()["data"]["classes"][0]["reason"] == "attribute_conflict"
+
+    # 删除仍被 B 用作标识键的 name，必须拒绝
+    remove_identity = client.patch(
+        f"{GROUPS}/{group['id']}",
+        headers=auth_headers,
+        json={"attributes": {"company_email": PERSON_ATTRS["company_email"]}},
+    )
+    assert remove_identity.status_code == 409, remove_identity.text
+    assert any(
+        item["reason"] == "identity_key_missing"
+        for item in remove_identity.json()["data"]["classes"]
+    )
+    listed_group = client.get(GROUPS, headers=auth_headers).json()["data"]["items"]
+    current = next(item for item in listed_group if item["code"] == group["code"])
+    assert "name" in current["attributes"]
+
+
+def test_group_update_rejects_effective_attribute_limit(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    ontology_cleanup: list[str],
+) -> None:
+    group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase"),
+        attributes=_numbered_attributes(29),
+    )
+    _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_limit_employee"),
+        attributes={
+            "biz_field": {
+                "code": "biz_field",
+                "name": "业务字段",
+                "type": "string",
+                "description": "部门自己的业务字段",
+            }
+        },
+        attribute_group_ids=[group["id"]],
+    )
+
+    conflict = client.patch(
+        f"{GROUPS}/{group['id']}",
+        headers=auth_headers,
+        json={"attributes": _numbered_attributes(30)},
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["data"]["classes"][0]["reason"] == "too_many_attributes"
+
+
+def test_group_delete_and_disable_require_detach(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    ontology_cleanup: list[str],
+) -> None:
+    group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase"),
+        attributes=PERSON_ATTRS,
+    )
+    class_a = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_a_employee"),
+        attributes={"owner": "string"},
+        attribute_group_ids=[group["id"]],
+    )
+
+    blocked_delete = client.delete(f"{GROUPS}/{group['id']}", headers=auth_headers)
+    assert blocked_delete.status_code == 409
+    assert class_a["code"] in blocked_delete.json()["data"]["classes"]
+
+    blocked_disable = client.patch(
+        f"{GROUPS}/{group['id']}", headers=auth_headers, json={"status": 1}
+    )
+    assert blocked_disable.status_code == 409
+
+    detached = client.patch(
+        f"{CLASSES}/{class_a['id']}",
+        headers=auth_headers,
+        json={"attribute_group_ids": []},
+    )
+    assert detached.status_code == 200, detached.text
+
+    disabled = client.patch(
+        f"{GROUPS}/{group['id']}", headers=auth_headers, json={"status": 1}
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["data"]["status"] == 1
+    deleted = client.delete(f"{GROUPS}/{group['id']}", headers=auth_headers)
+    assert deleted.status_code == 200, deleted.text
+
+    # 删除实体类时关联表应级联清理，之后组可以正常删除
+    second_group = _create_group(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("personbase2"),
+        attributes=PERSON_ATTRS,
+    )
+    linked_class = _create_class(
+        client,
+        auth_headers,
+        ontology_cleanup,
+        code=_code("dept_link_employee"),
+        attributes={"owner": "string"},
+        attribute_group_ids=[second_group["id"]],
+    )
+    removed_class = client.delete(f"{CLASSES}/{linked_class['id']}", headers=auth_headers)
+    assert removed_class.status_code == 200, removed_class.text
+    removed_group = client.delete(
+        f"{GROUPS}/{second_group['id']}", headers=auth_headers
+    )
+    assert removed_group.status_code == 200, removed_group.text
 
 
 def test_legacy_attribute_format_upgrades_to_schema(

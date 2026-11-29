@@ -396,6 +396,17 @@ async function save(): Promise<void> {
   }
 }
 
+async function setDefault(strategy: ParseStrategy): Promise<void> {
+  try {
+    // 修改即升版本：默认标记只落在新版本上，历史任务仍指向旧版本
+    await parseApi.updateStrategy(strategy.id, { is_default: true })
+    ElMessage.success(`已设为 ${DOC_TYPE[strategy.doc_type] ?? strategy.doc_type} 的默认策略`)
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
 async function remove(strategy: ParseStrategy): Promise<void> {
   try {
     await ElMessageBox.confirm(
@@ -489,9 +500,17 @@ onMounted(() => {
             <span class="muted small">{{ formatTime(row.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" align="right">
+        <el-table-column label="操作" width="220" align="right">
           <template #default="{ row }: { row: ParseStrategy }">
             <el-button v-if="auth.isAdmin" link type="primary" @click="openEdit(row)">修改</el-button>
+            <el-button
+              v-if="auth.isAdmin && !row.is_default"
+              link
+              type="primary"
+              @click="setDefault(row)"
+            >
+              设为默认
+            </el-button>
             <el-button v-if="auth.isAdmin" link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>

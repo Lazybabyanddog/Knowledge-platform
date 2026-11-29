@@ -19,10 +19,15 @@ from app.infra.db.models.faq import (
     FaqHitLog,
     FaqSourceDocument,
 )
-from app.infra.db.models.ontology import OntologyClass, OntologyRelation
+from app.infra.db.models.ontology import (
+    OntologyAttributeGroup,
+    OntologyClass,
+    OntologyClassAttributeGroup,
+    OntologyRelation,
+)
 from app.infra.db.models.parse_strategy import ParseStrategy
-from app.infra.db.models.permission import Permission, RolePermission
 from app.infra.db.models.parse_task import ParseBlock, ParseTask, ParseTaskAttempt
+from app.infra.db.models.permission import Permission, RolePermission
 from app.infra.db.models.qa import QaFeedback, QaIssue, QaIssueEvent, QaIssueRecord, QaRecord
 from app.infra.db.models.refresh_token import RefreshToken
 from app.infra.db.models.retrieval import DocumentChunk
@@ -48,7 +53,9 @@ __all__ = [
     "FaqEntry",
     "FaqHitLog",
     "FaqSourceDocument",
+    "OntologyAttributeGroup",
     "OntologyClass",
+    "OntologyClassAttributeGroup",
     "OntologyRelation",
     "ParseBlock",
     "ParseStrategy",

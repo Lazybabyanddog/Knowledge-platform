@@ -60,17 +60,24 @@ const advancedError = ref('')
 let lastEmitted: string | null = null
 
 function toRow(code: string, def: Partial<AttributeDef>): Row {
+  const type = (def.type as AttributeType) ?? 'string'
+  const itemsType =
+    type === 'array'
+      ? ITEM_TYPE_OPTIONS.some((item) => item.value === def.items_type)
+        ? (def.items_type as AttributeType)
+        : 'string'
+      : null
   return {
     key: ++seq,
     code: def.code ?? code,
     name: def.name ?? code,
-    type: (def.type as AttributeType) ?? 'string',
+    type,
     description: def.description ?? '',
     hint: def.hint ?? '',
     examples: [...(def.examples ?? [])],
     required: Boolean(def.required),
     enumValues: [...(def.enum_values ?? [])],
-    itemsType: (def.items_type as AttributeType | null) ?? null,
+    itemsType,
   }
 }
 
@@ -248,6 +255,10 @@ defineExpose({ validate })
       </div>
     </div>
 
+    <div class="attr-tip">
+      编码、描述为必填；数组必须选择元素类型；枚举必须至少填写一个取值。
+    </div>
+
     <div v-if="advanced" class="advanced">
       <el-input
         v-model="advancedText"
@@ -272,14 +283,14 @@ defineExpose({ validate })
         <el-input
           v-model="row.code"
           class="attr-code mono"
-          placeholder="编码，如 uscc"
+          placeholder="编码（必填），如 uscc"
           maxlength="64"
           :disabled="disabled"
           @change="emitChange"
         />
         <el-input
           v-model="row.name"
-          placeholder="展示名"
+          placeholder="展示名（可选，默认用编码）"
           maxlength="64"
           :disabled="disabled"
           @change="emitChange"
@@ -313,7 +324,7 @@ defineExpose({ validate })
           v-model="row.description"
           type="textarea"
           :rows="2"
-          placeholder="描述：写给抽取提示词看的判定说明，空则用展示名"
+          placeholder="描述（必填）：写给抽取提示词看的判定说明"
           maxlength="1000"
           :disabled="disabled"
           @change="emitChange"
@@ -346,7 +357,7 @@ defineExpose({ validate })
             filterable
             allow-create
             default-first-option
-            placeholder="枚举取值（回车新增）"
+            placeholder="枚举取值（必填，回车新增）"
             :disabled="disabled"
             @change="emitChange"
           >
@@ -354,8 +365,8 @@ defineExpose({ validate })
           </el-select>
           <el-select
             v-if="row.type === 'array'"
-            :model-value="row.itemsType ?? 'string'"
-            placeholder="元素类型"
+            :model-value="row.itemsType"
+            placeholder="元素类型（必填）"
             :disabled="disabled"
             @update:model-value="
               (value: AttributeType) => {
@@ -396,6 +407,13 @@ defineExpose({ validate })
   margin-bottom: 8px;
 }
 
+.attr-tip {
+  margin-bottom: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .attr-item {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 6px;
@@ -405,9 +423,13 @@ defineExpose({ validate })
 
 .attr-main {
   display: grid;
-  grid-template-columns: 150px 1fr 110px auto auto auto auto auto;
+  grid-template-columns: 130px minmax(150px, 1fr) 100px auto auto auto auto auto;
   gap: 8px;
   align-items: center;
+}
+
+.attr-main > * {
+  min-width: 0;
 }
 
 .advanced-error {
@@ -417,7 +439,7 @@ defineExpose({ validate })
 }
 
 .attr-type {
-  width: 110px;
+  width: 100%;
 }
 
 .attr-detail {
