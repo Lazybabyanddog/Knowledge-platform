@@ -20,6 +20,8 @@ dependencies = [
     "neo4j>=5.14",
     "langchain>=0.2",
     "langgraph>=0.2",
+    # 评测指标算法；锁定小版本，避免升级改变指标口径
+    "ragas==0.4.4",
     "minio>=7.2",
     "pydantic>=2.6",
     "pydantic-settings>=2.2",

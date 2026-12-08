@@ -20,6 +20,8 @@ export type Permission =
   | 'review:submit'
   | 'review:approve'
   | 'qa:manage'
+  | 'eval:manage'
+  | 'eval:review'
 
 export interface PermissionMeta {
   code: Permission
@@ -58,6 +60,13 @@ export const PERMISSION_GROUPS: Array<{ group: string; items: PermissionMeta[] }
     ],
   },
   { group: '问答', items: [{ code: 'qa:manage', name: '问答治理' }] },
+  {
+    group: '评测',
+    items: [
+      { code: 'eval:manage', name: '评测管理' },
+      { code: 'eval:review', name: '人工复核' },
+    ],
+  },
 ]
 
 /** 内置角色的默认中文名；自定义角色由 stores/roles 从接口获取后覆盖。 */

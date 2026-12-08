@@ -121,6 +121,30 @@ export const appRoutes: RouteRecordRaw[] = [
         meta: { title: '审批流配置', group: '流程治理', adminOnly: true },
       },
       {
+        path: 'eval/datasets',
+        name: 'eval-datasets',
+        component: () => import('@/views/eval/EvalDatasetsView.vue'),
+        meta: { title: '评测数据集', group: '质量评测', permission: 'eval:manage' },
+      },
+      {
+        path: 'eval/tasks',
+        name: 'eval-tasks',
+        component: () => import('@/views/eval/EvalTasksView.vue'),
+        meta: { title: '评测任务', group: '质量评测', permission: 'eval:manage' },
+      },
+      {
+        path: 'eval/review',
+        name: 'eval-review',
+        component: () => import('@/views/eval/EvalReviewView.vue'),
+        meta: { title: '人工复核', group: '质量评测', permission: 'eval:review' },
+      },
+      {
+        path: 'eval/stats',
+        name: 'eval-stats',
+        component: () => import('@/views/eval/EvalStatsView.vue'),
+        meta: { title: '统计对比', group: '质量评测', permission: 'eval:manage' },
+      },
+      {
         path: 'users',
         name: 'users',
         component: () => import('@/views/UsersView.vue'),

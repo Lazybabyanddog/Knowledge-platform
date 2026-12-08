@@ -142,6 +142,27 @@ RELATION = StateMachine(
     },
 )
 
+EVAL_TASK = StateMachine(
+    name="eval_task",
+    initial=enums.EvalTaskStatus.PENDING.value,
+    transitions={
+        enums.EvalTaskStatus.PENDING.value: _fs(
+            enums.EvalTaskStatus.RUNNING.value,
+            enums.EvalTaskStatus.CANCELLED.value,
+        ),
+        enums.EvalTaskStatus.RUNNING.value: _fs(
+            enums.EvalTaskStatus.SUCCEEDED.value,
+            enums.EvalTaskStatus.FAILED.value,
+            enums.EvalTaskStatus.CANCELLED.value,
+        ),
+        enums.EvalTaskStatus.FAILED.value: _fs(enums.EvalTaskStatus.PENDING.value),
+        # 已完成任务允许「仅重跑失败样本」：回到 pending 重新执行
+        enums.EvalTaskStatus.SUCCEEDED.value: _fs(enums.EvalTaskStatus.PENDING.value),
+        # 与解析任务一致：取消可人工恢复，看护不复活
+        enums.EvalTaskStatus.CANCELLED.value: _fs(enums.EvalTaskStatus.PENDING.value),
+    },
+)
+
 REVIEW_INSTANCE = StateMachine(
     name="review_instance",
     initial=enums.ReviewInstanceStatus.PENDING.value,
@@ -166,6 +187,7 @@ MACHINES: dict[str, StateMachine] = {
         EXTRACTION_TASK,
         ENTITY,
         RELATION,
+        EVAL_TASK,
         REVIEW_INSTANCE,
     )
 }

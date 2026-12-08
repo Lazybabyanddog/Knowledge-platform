@@ -3,6 +3,13 @@
 from app.infra.db.repositories.backfill_repository import ExtractionBackfillRepository
 from app.infra.db.repositories.department_repository import DepartmentRepository
 from app.infra.db.repositories.document_repository import DocumentRepository
+from app.infra.db.repositories.eval_repository import (
+    EvalDatasetRepository,
+    EvalResultRepository,
+    EvalReviewRepository,
+    EvalSampleRepository,
+    EvalTaskRepository,
+)
 from app.infra.db.repositories.extraction_repository import (
     ExtractionCheckpointRepository,
     ExtractionTaskRepository,
@@ -21,6 +28,11 @@ from app.infra.db.repositories.user_repository import UserRepository
 __all__ = [
     "DepartmentRepository",
     "DocumentRepository",
+    "EvalDatasetRepository",
+    "EvalResultRepository",
+    "EvalReviewRepository",
+    "EvalSampleRepository",
+    "EvalTaskRepository",
     "ExtractionBackfillRepository",
     "ExtractionCheckpointRepository",
     "ExtractionTaskRepository",

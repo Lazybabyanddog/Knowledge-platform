@@ -174,7 +174,21 @@ def entity_disambiguate_prompt(raw: str, candidates: list[dict[str, Any]]) -> st
     )
 
 
+# ---- 问答生成 ----
+# 生成侧 system prompt 集中在此并带版本常量：评测快照记录版本号即可复现。
+# 迁移自 retrieval_service._SYSTEM_PROMPT，文本逐字一致，保证 /ask 输出不变。
+ASK_SYSTEM_PROMPT_VERSION = "ask-v1"
+
+ASK_SYSTEM_PROMPT = (
+    "你是企业知识库问答助手。只能依据【资料】回答问题，不得使用资料之外的知识，"
+    "不得编造事实、数字或条款。资料不足以回答时，直接说明知识库中未找到相关内容；"
+    "引用资料时在相关句子末尾标注编号，如 [1]，编号必须来自资料列表。"
+)
+
+
 __all__ = [
+    "ASK_SYSTEM_PROMPT",
+    "ASK_SYSTEM_PROMPT_VERSION",
     "CONTEXT_REWRITE_SYSTEM",
     "DECOMPOSE_SYSTEM",
     "ENTITY_DISAMBIGUATE_SYSTEM",

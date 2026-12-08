@@ -8,6 +8,7 @@ from app.api.v1 import (
     auth,
     departments,
     documents,
+    eval as eval_api,
     faq,
     knowledge,
     ontology,
@@ -39,3 +40,6 @@ api_router.include_router(qa.records_router)
 api_router.include_router(qa.issues_router)
 api_router.include_router(faq.candidates_router)
 api_router.include_router(faq.entries_router)
+api_router.include_router(eval_api.datasets_router)
+api_router.include_router(eval_api.tasks_router)
+api_router.include_router(eval_api.reviews_router)

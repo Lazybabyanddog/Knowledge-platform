@@ -23,6 +23,8 @@ const expectCodes = [
   'review:submit',
   'review:approve',
   'qa:manage',
+  'eval:manage',
+  'eval:review',
 ]
 
 test('权限目录覆盖后端全部权限编码', () => {

@@ -97,16 +97,25 @@ def chat_json(system: str, user: str) -> dict[str, Any]:
     return parse_json_object(_post_chat(payload, headers))
 
 
-def _post_chat(payload: dict[str, Any], headers: dict[str, str]) -> str:
-    attempts = max(1, settings.llm_max_attempts)
+def _post_chat(
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    *,
+    endpoint: str | None = None,
+    attempts: int | None = None,
+    timeout: float | None = None,
+) -> str:
+    attempts = max(1, attempts or settings.llm_max_attempts)
+    url = endpoint or _endpoint()
+    wait_seconds = settings.llm_timeout_seconds if timeout is None else timeout
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
             response = httpx.post(
-                _endpoint(),
+                url,
                 json=payload,
                 headers=headers,
-                timeout=settings.llm_timeout_seconds,
+                timeout=wait_seconds,
             )
             response.raise_for_status()
             return response.json()["choices"][0]["message"]["content"]
@@ -129,6 +138,61 @@ def _post_chat(payload: dict[str, Any], headers: dict[str, str]) -> str:
             f"模型调用超时: {last_error}", error_code="llm_timeout"
         ) from last_error
     raise LLMTransientError(f"模型服务不可用: {last_error}") from last_error
+
+
+def chat_text(
+    messages: list[dict[str, str]],
+    *,
+    model: str | None = None,
+    temperature: float | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    timeout: float | None = None,
+    max_attempts: int | None = None,
+) -> str:
+    """纯文本补全（非 JSON），供问答生成与评测 judge 复用。
+
+    与 ``chat_json`` 共用同一套重试/错误分类：瞬时故障重试，凭据错误立即失败。
+    传入 ``model``/``api_key``/``base_url`` 可让评测用独立评估模型，而不牵动线上问答配置。
+    """
+    key = api_key or settings.llm_api_key
+    base = base_url or settings.llm_base_url
+    if not (key and base):
+        raise LLMPermanentError("未配置 LLM（api_key / base_url 为空）")
+
+    payload: dict[str, Any] = {
+        "model": model or settings.llm_model,
+        "temperature": settings.llm_temperature if temperature is None else temperature,
+        "messages": messages,
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+    return _post_chat(
+        payload,
+        headers,
+        endpoint=_openai_endpoint(base, "/chat/completions"),
+        attempts=max_attempts,
+        timeout=timeout,
+    )
+
+
+def eval_llm_config() -> dict[str, Any]:
+    """评估模型（LLM Judge）配置；为空项回退到生成模型，便于本地只配一套。"""
+    return {
+        "model": settings.eval_model or settings.llm_model,
+        "api_key": settings.eval_api_key or settings.llm_api_key,
+        "base_url": settings.eval_base_url or settings.llm_base_url,
+        "temperature": settings.eval_temperature,
+        "timeout": float(settings.eval_timeout_seconds),
+        "max_attempts": settings.eval_max_attempts,
+    }
+
+
+def is_eval_model_configured() -> bool:
+    config = eval_llm_config()
+    return bool(config["api_key"] and config["base_url"] and config["model"])
 
 
 def _retry_delay(attempt: int) -> float:

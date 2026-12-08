@@ -194,6 +194,26 @@ class Settings(BaseSettings):
     # 候选生成周期：默认每天 02:15 执行
     faq_candidate_schedule: str = "15 2 * * *"
 
+    # ---- 评测（离线 RAG 评测闭环）----
+    # 评估模型（LLM Judge）与生成模型解耦：换 judge 不应牵动线上问答。
+    # 为空时回退到 llm_* 对应字段，便于本地只配一套模型。
+    eval_provider: str = "openai"
+    eval_model: str = ""
+    eval_api_key: str = ""
+    eval_base_url: str = ""
+    eval_temperature: float = 0.0
+    eval_timeout_seconds: int = 120
+    eval_max_attempts: int = 3
+    # 两阶段并发上限：同时打到生成模型与 judge 模型的请求数，避免压垮模型服务
+    eval_gen_concurrency: int = 4
+    eval_judge_concurrency: int = 4
+    # 低分样本自动进入人工复核队列的 faithfulness 阈值（任务内可覆盖）
+    eval_review_faithfulness_threshold: float = 0.6
+    # 评测任务锁与预算，数值联动规则与 parse/extract 一致
+    eval_run_lock_ttl_seconds: int = 5400
+    eval_soft_time_limit_seconds: int = 3600
+    eval_hard_time_limit_seconds: int = 3900
+
     # ---- 查询改写 ----
     # 一次运行的成本上限：模型调用与检索次数各自封顶，超时则回退到对照组结果
     query_rewrite_timeout_seconds: float = 20.0

@@ -36,6 +36,9 @@ class Permission(StrEnum):
 
     QA_MANAGE = "qa:manage"
 
+    EVAL_MANAGE = "eval:manage"
+    EVAL_REVIEW = "eval:review"
+
 
 @dataclass(frozen=True)
 class PermissionMeta:
@@ -63,6 +66,8 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(Permission.REVIEW_SUBMIT, "审批提交", "审批", 130),
     PermissionMeta(Permission.REVIEW_APPROVE, "审批通过", "审批", 140),
     PermissionMeta(Permission.QA_MANAGE, "问答治理", "问答", 150),
+    PermissionMeta(Permission.EVAL_MANAGE, "评测管理", "评测", 160),
+    PermissionMeta(Permission.EVAL_REVIEW, "人工复核", "评测", 170),
 )
 
 
@@ -74,6 +79,8 @@ _REVIEWER = frozenset(
         Permission.ONTOLOGY_READ,
         Permission.GRAPH_READ,
         Permission.REVIEW_APPROVE,
+        # 业务专家承担评测的人工复核
+        Permission.EVAL_REVIEW,
     }
 )
 
@@ -88,6 +95,7 @@ _CONTRIBUTOR = frozenset(
         Permission.ONTOLOGY_REVIEW,
         Permission.GRAPH_READ,
         Permission.REVIEW_SUBMIT,
+        Permission.EVAL_MANAGE,
     }
 )
 

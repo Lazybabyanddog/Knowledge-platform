@@ -81,3 +81,5 @@ celery_app.conf.update(
 )
 
 celery_app.autodiscover_tasks(["app.workers"])
+# 评测任务单独一个模块，注册进 autodiscover
+celery_app.autodiscover_tasks(["app.workers"], related_name="eval_tasks")

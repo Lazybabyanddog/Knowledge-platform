@@ -6,6 +6,7 @@ Alembic 通过导入本包来发现全部表，新增模型必须在此登记。
 from app.infra.db.models.audit_log import AuditLog
 from app.infra.db.models.department import Department
 from app.infra.db.models.document import Document, DocumentAcl, DocumentVersion
+from app.infra.db.models.eval import EvalDataset, EvalResult, EvalReview, EvalSample, EvalTask
 from app.infra.db.models.extraction_backfill import ExtractionBackfillBatch
 from app.infra.db.models.extraction_task import (
     ExtractionBatchCheckpoint,
@@ -44,6 +45,11 @@ __all__ = [
     "DocumentAcl",
     "DocumentChunk",
     "DocumentVersion",
+    "EvalDataset",
+    "EvalResult",
+    "EvalReview",
+    "EvalSample",
+    "EvalTask",
     "ExtractionBackfillBatch",
     "ExtractionBatchCheckpoint",
     "ExtractionTask",

@@ -79,5 +79,6 @@ def test_every_machine_is_registered() -> None:
         "extraction_task",
         "entity",
         "relation",
+        "eval_task",
         "review_instance",
     }

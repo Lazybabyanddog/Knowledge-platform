@@ -20,6 +20,7 @@ from app.domain.visibility import allowed_sensitivities
 from app.infra.db.models.document import Document, DocumentVersion
 from app.infra.db.models.retrieval import DocumentChunk
 from app.infra.llm import provider
+from app.infra.llm.prompts import ASK_SYSTEM_PROMPT
 from app.services.audit_service import AuditService
 from app.services.glossary.inject import GlossaryLine, attach_glossary, render_glossary
 
@@ -216,11 +217,8 @@ class RetrievalService:
 
 NO_HIT_ANSWER = "知识库中未找到与问题相关的内容。"
 
-_SYSTEM_PROMPT = (
-    "你是企业知识库问答助手。只能依据【资料】回答问题，不得使用资料之外的知识，"
-    "不得编造事实、数字或条款。资料不足以回答时，直接说明知识库中未找到相关内容；"
-    "引用资料时在相关句子末尾标注编号，如 [1]，编号必须来自资料列表。"
-)
+# 生成侧 system prompt 已迁至 infra/llm/prompts.py 并版本化；此处保留别名以不改变调用点。
+_SYSTEM_PROMPT = ASK_SYSTEM_PROMPT
 
 
 def build_ask_messages(question: str, hits: list[ChunkHit]) -> list[dict[str, str]]:

@@ -203,6 +203,15 @@ class AuditAction(StrEnum):
     FAQ_OFFLINE = "faq.offline"
     FAQ_HIT = "faq.hit"
 
+    EVAL_DATASET_CREATE = "eval.dataset_create"
+    EVAL_DATASET_UPDATE = "eval.dataset_update"
+    EVAL_DATASET_DELETE = "eval.dataset_delete"
+    EVAL_SAMPLE_ADD = "eval.sample_add"
+    EVAL_SAMPLE_IMPORT = "eval.sample_import"
+    EVAL_TASK_CREATE = "eval.task_create"
+    EVAL_TASK_RERUN = "eval.task_rerun"
+    EVAL_REVIEW_SUBMIT = "eval.review_submit"
+
 
 class QaAnswerStatus(StrEnum):
     """一次问答的终态；``STREAMING`` 表示流还在进行或进程中途退出留下的孤儿。"""
@@ -278,3 +287,78 @@ class FileType(StrEnum):
     TEXT = "text"
     IMAGE = "image"
     HTML = "html"
+
+
+class EvalQuestionType(StrEnum):
+    """评测样本的问题类型，覆盖不同难度的检索与鲁棒性场景。"""
+
+    FACTUAL = "factual"                  # 事实性
+    MULTI_CONDITION = "multi_condition"  # 多条件
+    MULTI_HOP = "multi_hop"              # 多跳
+    AMBIGUOUS = "ambiguous"              # 模糊
+    LONG = "long"                        # 长问题
+    NO_ANSWER = "no_answer"              # 无答案（正确行为是拒答）
+
+
+class EvalRiskLevel(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class EvalSampleSource(StrEnum):
+    MANUAL = "manual"        # 人工录入
+    IMPORT = "import"        # 批量导入
+    QA_RECORD = "qa_record"  # 从问答记录回灌
+    REVIEW = "review"        # 人工复核回流
+
+
+class EvalSampleStatus(StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class EvalTaskStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class EvalResultStatus(StrEnum):
+    """单条样本在评测任务内的执行状态。"""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class EvalResultSource(StrEnum):
+    """评测结果来源；一期只产生 OFFLINE，ONLINE 预留给二期线上抽样。"""
+
+    OFFLINE = "offline"
+    ONLINE = "online"
+
+
+class EvalReviewStatus(StrEnum):
+    PENDING = "pending"        # 待复核
+    IN_REVIEW = "in_review"    # 复核中
+    PASSED = "passed"          # 合格
+    FAILED = "failed"          # 不合格
+    DISPUTED = "disputed"      # 有争议，可二次复核
+
+
+class EvalErrorType(StrEnum):
+    """人工复核标注的错误类型，映射到可能的问题环节。"""
+
+    RETRIEVAL_MISS = "retrieval_miss"            # 检索遗漏 -> Retrieval
+    RETRIEVAL_NOISE = "retrieval_noise"          # 检索噪声 -> Retrieval
+    KNOWLEDGE_ERROR = "knowledge_error"          # 知识错误 -> Knowledge
+    KNOWLEDGE_OUTDATED = "knowledge_outdated"    # 知识过期 -> Knowledge
+    HALLUCINATION = "hallucination"              # 事实幻觉 -> Generation
+    ANSWER_OMISSION = "answer_omission"          # 答案遗漏 -> Generation
+    OFF_TOPIC = "off_topic"                      # 答非所问 -> Query/Generation
+    CITATION_ERROR = "citation_error"            # 引用错误 -> Generation
+    BUSINESS_RULE_ERROR = "business_rule_error"  # 业务规则错误 -> Business Logic
